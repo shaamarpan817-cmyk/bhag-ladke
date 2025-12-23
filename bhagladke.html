@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Bhag Ladke - Full Screen with Sound</title>
+    <style>
+        body {
+            margin: 0; padding: 0; 
+            height: 100vh; 
+            width: 100vw;
+            overflow: hidden; 
+            background-color: #333;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+            touch-action: none;
+        }
+
+        #game-area {
+            position: absolute; top: 0; left: 0; 
+            width: 100%; height: 100%;  
+            overflow: hidden;
+            background-color: #333;
+        }
+
+        #scrolling-bg {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(to bottom, #7fc1ff, #385d82);
+            transition: background 2s ease-out; 
+            z-index: 1;
+        }
+
+        #game-container {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+            max-width: 600px; 
+            left: 50%; transform: translateX(-50%);
+            background-color: transparent; 
+            overflow: hidden; 
+            z-index: 10;
+            border-left: 2px solid rgba(255,255,255,0.2);
+            border-right: 2px solid rgba(255,255,255,0.2);
+        }
+        
+        /* --- VISUALS --- */
+        .lane-marker {
+            position: absolute; top: 0; bottom: 0; width: 2px;
+            background-color: rgba(255, 255, 255, 0.2);
+            border-right: 2px dashed rgba(255,255,255,0.4);
+        }
+        #marker-1 { left: 33.33%; } 
+        #marker-2 { left: 66.66%; } 
+
+        #player {
+            position: absolute; bottom: 10%; 
+            width: 80px; height: 80px;
+            background-color: #00ff00; border-radius: 15px;
+            box-shadow: 0 5px 0 #006600, 0 10px 10px rgba(0,0,0,0.3);
+            transition: left 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 100;
+            transform: translateX(-50%); 
+        }
+        #player::after {
+            content: "OwO"; display: flex; justify-content: center; align-items: center;
+            height: 100%; color: #004400; font-weight: bold;
+        }
+        #player.multiplier-active {
+            background-color: #00aaff; box-shadow: 0 0 15px #00aaff, 0 5px 0 #0066aa;
+        }
+        #player.invincible {
+            background-color: #ffd700; box-shadow: 0 0 20px 5px #ff00ff, 0 5px 0 #aa00aa; opacity: 0.7;
+        }
+
+        .obstacle, .coin, .powerup {
+            will-change: transform, top;
+            transform: translateX(-50%);
+        }
+        .obstacle {
+            position: absolute; width: 80px; height: 80px;
+            background-color: #ff3333; border-radius: 5px;
+            box-shadow: 0 5px 0 #990000; z-index: 50;
+        }
+        .coin {
+            position: absolute; width: 50px; height: 50px;
+            background-color: #FFD700; border-radius: 50%;
+            border: 4px solid #DAA520; box-shadow: 0 0 10px #FFD700;
+            z-index: 40; display: flex; justify-content: center; align-items: center;
+            font-weight: bold; font-size: 24px; color: #B8860B;
+        }
+        .coin::after { content: "$"; }
+
+        .powerup {
+            position: absolute; width: 60px; height: 60px;
+            border: 5px solid; border-radius: 10px; z-index: 45;
+            display: flex; justify-content: center; align-items: center;
+            color: white; font-size: 30px; font-weight: bold;
+        }
+        .powerup.multiplier { background-color: #00aaff; border-color: #0055aa; box-shadow: 0 0 20px #00aaff; }
+        .powerup.multiplier::after { content: "2X"; }
+        .powerup.invincibility { background-color: #ff00ff; border-color: #aa00aa; box-shadow: 0 0 20px #ff00ff; }
+        .powerup.invincibility::after { content: "SHIELD"; font-size: 18px; }
+        .powerup.speed-reset { background-color: #00aa00; border-color: #005500; box-shadow: 0 0 20px #00aa00; }
+        .powerup.speed-reset::after { content: "SLOW"; font-size: 18px; }
+
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%;
+            padding: 15px; box-sizing: border-box; display: flex;
+            justify-content: space-between; color: white;
+            font-size: 20px; font-weight: bold; z-index: 200;
+            text-shadow: 2px 2px 0 #000; pointer-events: none;
+        }
+
+        #powerup-timer {
+            position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.7); padding: 5px 10px; border-radius: 5px;
+            font-size: 18px; z-index: 250; display: none;
+        }
+        #powerup-timer.invincible-timer { color: #ff00ff; border: 1px solid #ff00ff; }
+        #powerup-timer.multiplier-timer { color: #00aaff; }
+        #powerup-timer.speed-reset-timer { color: #00ff00; border: 1px solid #00ff00; }
+        
+        #cooldown-ui {
+            position: absolute; top: 80px; right: 15px;
+            width: 120px; height: 8px; background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px; overflow: hidden; z-index: 210;
+        }
+        #cooldown-bar {
+            height: 100%; width: 100%; background-color: #FFD700; transition: width 0.1s linear;
+        }
+        #cooldown-label {
+            position: absolute; top: 60px; right: 15px; font-size: 14px; color: #FFD700;
+            text-shadow: 1px 1px 0 #000; z-index: 210;
+        }
+
+        .score-tally {
+            position: absolute; font-size: 20px; color: #fff; font-weight: bold;
+            text-shadow: 2px 2px 0 #333; opacity: 1; transition: all 0.5s ease-out;
+            pointer-events: none; z-index: 150; transform: translateX(-50%);
+        }
+
+        #start-countdown {
+            position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 80px; color: #FFD700; text-shadow: 6px 6px 0 #000;
+            z-index: 350; display: none;
+        }
+
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); color: white;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            text-align: center; z-index: 300;
+        }
+        #start-menu { display: flex; }
+        #game-over { display: none; }
+        #pause-menu { display: none; }
+        
+        #funny-fail-line {
+            color: white; font-size: 24px; font-weight: bold; margin: 20px 0;
+            text-shadow: 2px 2px 0 #990000;
+        }
+        #start-menu h1 { color: #00ff00; font-size: 48px; text-shadow: 4px 4px 0 #006600; margin-bottom: 20px; }
+        #start-menu h3 { color: #FFD700; margin-top: 0; margin-bottom: 40px; }
+        
+        button {
+            margin: 10px 0; padding: 15px 30px; font-size: 20px;
+            background: #FFD700; border: none; border-radius: 50px;
+            cursor: pointer; font-weight: bold; color: #333;
+            box-shadow: 0 5px 0 #B8860B; transition: transform 0.1s;
+        }
+        button:active { transform: translateY(5px); box-shadow: none; }
+        #game-over button.exit-btn { background: #ccc; color: #555; box-shadow: 0 5px 0 #888; }
+    </style>
+</head>
+<body>
+
+    <div id="game-area">
+        <div id="scrolling-bg"></div>
+        <div id="game-container">
+            <div id="marker-1" class="lane-marker"></div>
+            <div id="marker-2" class="lane-marker"></div>
+            <div id="player" style="display: none;"></div> 
+            <div id="ui-layer">
+                <span id="score-text">Score: 0</span>
+                <span style="color: #FFD700;">Coins: <span id="coin-text">0</span></span>
+            </div>
+            <span id="powerup-timer"></span> 
+            <div id="cooldown-label">Power-up Ready</div>
+            <div id="cooldown-ui">
+                <div id="cooldown-bar"></div>
+            </div>
+            <div id="start-countdown">3</div>
+            <div id="start-menu" class="overlay">
+                <h1>BHAG LADKE</h1>
+                <h2>3-Lane Runner</h2>
+                <h3 id="high-score-text">HIGH SCORE: 0</h3>
+                <p>Use LEFT/RIGHT or **SWIPE** to move.</p>
+                <button onclick="startGame()">START GAME</button>
+            </div>
+            <div id="game-over" class="overlay">
+                <h1 style="color: #ff3333; font-size: 50px; margin: 0;">CRASH!</h1>
+                <p id="funny-fail-line" style="display: none;">beta tumse na ho payega</p>
+                <p>Total Score: <span id="final-score" style="color: #fff;">0</span></p>
+                <p style="font-size: 16px; color: #aaa;">(Collected <span id="final-coins">0</span> coins)</p>
+                <button onclick="startGame()">TRY AGAIN</button>
+            </div>
+            <div id="pause-menu" class="overlay">
+                <h1 style="color: #ffffff; font-size: 50px;">PAUSED</h1>
+                <p>Press **P** or **RESUME** to continue.</p>
+                <button onclick="togglePause()">RESUME GAME</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const player = document.getElementById('player');
+        const gameContainer = document.getElementById('game-container');
+        const scoreDisplay = document.getElementById('score-text');
+        const coinDisplay = document.getElementById('coin-text');
+        const gameOverScreen = document.getElementById('game-over');
+        const startMenu = document.getElementById('start-menu');
+        const finalScoreSpan = document.getElementById('final-score');
+        const finalCoinsSpan = document.getElementById('final-coins');
+        const highScoreText = document.getElementById('high-score-text');
+        const powerupTimerDisplay = document.getElementById('powerup-timer');
+        const scrollingBg = document.getElementById('scrolling-bg');
+        const funnyFailLine = document.getElementById('funny-fail-line');
+        const startCountdownDisplay = document.getElementById('start-countdown');
+        const cooldownBar = document.getElementById('cooldown-bar');
+        const cooldownLabel = document.getElementById('cooldown-label');
+        
+        let currentLane = 1;
+        
+        // --- SOUND ENGINE (Simple Arcade Synths) ---
+        // This creates sound using code so no files are needed
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playGameSound(type) {
+            // Check if audio context is active (browsers suspend it by default)
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            const now = audioCtx.currentTime;
+
+            if (type === 'coin') {
+                // High pitch 'DING'
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1200, now);
+                osc.frequency.exponentialRampToValueAtTime(2000, now + 0.1);
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                osc.start(now);
+                osc.stop(now + 0.15);
+            
+            } else if (type === 'move') {
+                // Quick 'SWISH'
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.linearRampToValueAtTime(100, now + 0.1);
+                gainNode.gain.setValueAtTime(0.1, now);
+                gainNode.gain.linearRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+
+            } else if (type === 'crash') {
+                // Low pitch 'CRUNCH'
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(10, now + 0.5);
+                gainNode.gain.setValueAtTime(0.5, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                osc.start(now);
+                osc.stop(now + 0.5);
+
+            } else if (type === 'powerup') {
+                // Rising 'POWER UP' sound
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(400, now);
+                osc.frequency.linearRampToValueAtTime(800, now + 0.2);
+                gainNode.gain.setValueAtTime(0.1, now);
+                gainNode.gain.linearRampToValueAtTime(0, now + 0.2);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            }
+        }
+
+        // --- Game State Variables ---
+        let score = 0;
+        let collectedCoins = 0;
+        let highScore = 0; 
+        let gameRunning = false;
+        let gameActive = false; 
+        let gameSpeed = 6;
+        const initialGameSpeed = 6;
+        let lastSpeedIncreaseScore = 0;
+        let isPaused = false; 
+        let currentObstacleInterval = 2000; 
+
+        // --- Power-Up State ---
+        let scoreMultiplier = 1;
+        let isInvincible = false; 
+        let powerupTimer;
+        let activePowerupType = null; 
+        const powerupCooldownTime = 15; 
+        let powerupTimeElapsed = 0;
+        let powerupCooldownInterval;
+
+        // --- Timers & Loop IDs ---
+        let obstacleIntervalId;
+        let coinIntervalId;
+        let scoreIntervalId;
+        let animationFrameId; 
+        
+        let bgOffset = 0;
+
+        // --- Spacing Global Tracker ---
+        const MIN_SPAWN_DELAY_FRAMES = 50; 
+        let obstacleQueue = []; 
+        let framesSinceLastSpawn = MIN_SPAWN_DELAY_FRAMES; 
+        let lastTimestamp = 0;
+
+        // --- Touch Input Variables ---
+        let touchStartX = 0;
+        const SWIPE_THRESHOLD = 30; 
+
+        // --- Day/Night Cycle State ---
+        const dayColor = '#7fc1ff';
+        const nightColor = '#101726'; 
+        const dayScoreMax = 1000; 
+
+        // --- Core Utility Functions ---
+        function getLaneCenter(laneIndex) {
+            const containerWidth = gameContainer.offsetWidth;
+            const laneWidth = containerWidth / 3;
+            return (laneIndex * laneWidth) + (laneWidth / 2);
+        }
+
+        function updatePlayerPos() {
+            player.style.left = getLaneCenter(currentLane) + 'px';
+            playGameSound('move'); // Sound added here
+        }
+        
+        function getBlendedColor(color1, color2, ratio) {
+            const hexToRgb = hex => hex.match(/\w\w/g).map(x => parseInt(x, 16));
+            const rgbToHex = rgb => '#' + rgb.map(x => x.toString(16).padStart(2, '0')).join('');
+            const rgb1 = hexToRgb(color1);
+            const rgb2 = hexToRgb(color2);
+            const blendedRgb = rgb1.map((c1, i) => 
+                Math.round(c1 * (1 - ratio) + rgb2[i] * ratio)
+            );
+            return rgbToHex(blendedRgb);
+        }
+
+        function updateScore() {
+            if(gameActive) {
+                score += 0.1 * scoreMultiplier; 
+                updateUI();
+                
+                const currentFloorScore = Math.floor(score);
+                if (currentFloorScore - lastSpeedIncreaseScore >= 100) {
+                    gameSpeed += 1;
+                    lastSpeedIncreaseScore = currentFloorScore;
+                }
+            }
+        }
+        
+        function resetObstacleInterval(newInterval) {
+            clearInterval(obstacleIntervalId);
+            currentObstacleInterval = newInterval;
+            obstacleIntervalId = setInterval(spawnObstaclePattern, currentObstacleInterval);
+        }
+
+        // --- Touch Input Handlers ---
+        function handleTouchStart(e) {
+            if (e.touches.length > 0) {
+                touchStartX = e.touches[0].clientX;
+            }
+        }
+
+        function handleTouchEnd(e) {
+            if (!gameActive) return; 
+
+            const touchEndX = e.changedTouches[0].clientX;
+            const swipeDistance = touchEndX - touchStartX;
+            
+            if (swipeDistance > SWIPE_THRESHOLD && currentLane < 2) {
+                currentLane++;
+                updatePlayerPos();
+            } else if (swipeDistance < -SWIPE_THRESHOLD && currentLane > 0) {
+                currentLane--;
+                updatePlayerPos();
+            }
+        }
+
+        // --- Game Flow and UI ---
+
+        function startCountdown() {
+            let count = 3;
+            startCountdownDisplay.innerText = count;
+            startCountdownDisplay.style.display = 'block';
+            gameActive = false; 
+            const countdownInterval = setInterval(() => {
+                if (isPaused) return;
+                count--;
+                if (count > 0) {
+                    startCountdownDisplay.innerText = count;
+                } else if (count === 0) {
+                    startCountdownDisplay.innerText = 'GO!';
+                } else {
+                    clearInterval(countdownInterval);
+                    startCountdownDisplay.style.display = 'none';
+                    gameActive = true; 
+                    resetObstacleInterval(2000); 
+                    coinIntervalId = setInterval(spawnCoinTrain, 4000); 
+                    scoreIntervalId = setInterval(updateScore, 50);
+                    lastTimestamp = performance.now(); 
+                    animationFrameId = requestAnimationFrame(gameLoop); 
+                    if (powerupTimeElapsed < powerupCooldownTime) {
+                        startCooldown(); 
+                    }
+                }
+            }, 1000);
+        }
+
+        function togglePause() {
+            if (!gameRunning) return; 
+            isPaused = !isPaused;
+            const pauseMenu = document.getElementById('pause-menu');
+            if (isPaused) {
+                gameActive = false;
+                clearInterval(obstacleIntervalId);
+                clearInterval(coinIntervalId);
+                clearInterval(scoreIntervalId);
+                clearInterval(powerupCooldownInterval);
+                if (powerupTimer) clearInterval(powerupTimer);
+                cancelAnimationFrame(animationFrameId); 
+                pauseMenu.style.display = 'flex';
+            } else {
+                pauseMenu.style.display = 'none';
+                if (startCountdownDisplay.style.display === 'block') { return; }
+                gameActive = true;
+                resetObstacleInterval(currentObstacleInterval); 
+                coinIntervalId = setInterval(spawnCoinTrain, 4000); 
+                scoreIntervalId = setInterval(updateScore, 50);
+                if (powerupTimeElapsed < powerupCooldownTime) { startCooldown(); }
+                if (activePowerupType) {
+                    if (activePowerupType === 'multiplier') activateMultiplier(true);
+                    if (activePowerupType === 'invincible') activateInvincibility(true);
+                    if (activePowerupType === 'speedReset') activateSpeedReset(true);
+                }
+                lastTimestamp = performance.now(); 
+                animationFrameId = requestAnimationFrame(gameLoop); 
+            }
+        }
+
+        function gameOver() {
+            playGameSound('crash'); // Sound added here
+            gameRunning = false; gameActive = false;
+            clearInterval(obstacleIntervalId); clearInterval(coinIntervalId); clearInterval(scoreIntervalId); clearInterval(powerupCooldownInterval);
+            clearInterval(powerupTimer); deactivatePowerUp(); 
+            cancelAnimationFrame(animationFrameId);
+            document.querySelectorAll('.obstacle, .coin, .powerup, .side-element, .score-tally').forEach(e => e.remove());
+            
+            obstacleQueue = [];
+            framesSinceLastSpawn = MIN_SPAWN_DELAY_FRAMES; 
+
+            const finalScore = Math.floor(score);
+            if (finalScore > highScore) {
+                highScore = finalScore;
+                localStorage.setItem('highScore', highScore);
+            }
+            player.style.display = 'none';
+            finalScoreSpan.innerText = finalScore;
+            finalCoinsSpan.innerText = collectedCoins;
+            if (finalScore <= 250) { funnyFailLine.style.display = 'block'; } else { funnyFailLine.style.display = 'none'; }
+            gameOverScreen.style.display = 'flex';
+        }
+
+        function startGame() {
+            // Unlocks Audio Context on user click
+            if (audioCtx.state === 'suspended') { audioCtx.resume(); }
+
+            startMenu.style.display = 'none'; gameOverScreen.style.display = 'none'; document.getElementById('pause-menu').style.display = 'none'; funnyFailLine.style.display = 'none'; 
+            player.style.display = 'block';
+            document.querySelectorAll('.obstacle, .coin, .powerup, .side-element, .score-tally').forEach(e => e.remove());
+            score = 0; collectedCoins = 0; gameSpeed = initialGameSpeed; lastSpeedIncreaseScore = 0; currentLane = 1; gameRunning = true; isPaused = false; gameActive = false; currentObstacleInterval = 2000;
+            deactivatePowerUp(); powerupTimeElapsed = 0; 
+            bgOffset = 0; scrollingBg.style.backgroundImage = `linear-gradient(to bottom, ${dayColor}, #385d82)`; 
+            cooldownBar.style.width = '100%'; cooldownLabel.innerText = 'Next Power-up...';
+            
+            // Recalculate lane for the player immediately without sound for reset
+            player.style.left = getLaneCenter(currentLane) + 'px'; 
+            updateUI();
+
+            obstacleQueue = [];
+            framesSinceLastSpawn = MIN_SPAWN_DELAY_FRAMES; 
+
+            startCountdown();
+        }
+
+        // --- Core Movement Loop ---
+
+        function gameLoop(timestamp) {
+            if (!gameRunning) { return; }
+            
+            const deltaTime = timestamp - lastTimestamp;
+            lastTimestamp = timestamp;
+
+            if (gameActive) {
+                
+                const moveDistance = (gameSpeed * (gameContainer.offsetHeight / 600)) * (deltaTime / 16.67); 
+
+                // 1. Background Movement
+                animateBackground();
+                
+                framesSinceLastSpawn++;
+
+                // 2. Obstacle & Coin Movement and Collision Check
+                const elements = gameContainer.querySelectorAll('.obstacle, .coin, .powerup');
+                const playerRect = player.getBoundingClientRect();
+                const containerWidth = gameContainer.offsetWidth;
+
+                elements.forEach(el => {
+                    let pos = parseFloat(el.style.top) || 0;
+                    
+                    pos += moveDistance; 
+                    el.style.top = pos + 'px';
+
+                    const elRect = el.getBoundingClientRect();
+                    
+                    // Collision Check
+                    if (elRect.bottom > playerRect.top && elRect.top < playerRect.bottom) {
+                        const gameContainerRect = gameContainer.getBoundingClientRect();
+                        const elCenter = elRect.left + elRect.width / 2 - gameContainerRect.left;
+                        let elementLane = -1;
+                        
+                        const oneThird = containerWidth / 3;
+                        if (elCenter < oneThird) elementLane = 0;
+                        else if (elCenter < oneThird * 2) elementLane = 1;
+                        else elementLane = 2;
+
+                        if (elementLane === currentLane) {
+                            if (el.classList.contains('obstacle')) {
+                                if (!isInvincible) {
+                                    gameOver();
+                                    return; 
+                                } else {
+                                    el.remove();
+                                }
+                            } else if (el.classList.contains('coin')) {
+                                collectCoin(el, getLaneCenter(elementLane)); 
+                            } else if (el.classList.contains('powerup')) {
+                                activatePowerUp(el.dataset.type);
+                                el.remove();
+                            }
+                        }
+                    }
+
+                    if (pos > gameContainer.offsetHeight + 100) {
+                        el.remove();
+                    }
+                });
+
+
+                // 3. Spacing Enforcement for New Spawns
+                if (obstacleQueue.length > 0 && framesSinceLastSpawn >= MIN_SPAWN_DELAY_FRAMES) {
+                    const firstInQueue = obstacleQueue[0];
+                    
+                    if (firstInQueue.type === 'coin') {
+                        const coinLane = firstInQueue.lane;
+                        const numCoins = 3;
+                        const spacing = 100; 
+                        for (let i = 0; i < numCoins; i++) {
+                            const startOffset = i * spacing; 
+                            spawnSingleCoin(coinLane, startOffset);
+                        }
+                        obstacleQueue.shift(); 
+                        framesSinceLastSpawn = 0; 
+                    } else if (firstInQueue.type === 'wait') {
+                        obstacleQueue.shift(); 
+                        framesSinceLastSpawn = 0; 
+                    } else if (firstInQueue.type === 'obs') {
+                        const obs = document.createElement('div');
+                        obs.classList.add('obstacle');
+                        obs.style.left = getLaneCenter(firstInQueue.lane) + 'px';
+                        obs.style.top = '-100px'; 
+                        obs.dataset.lane = firstInQueue.lane;
+                        gameContainer.appendChild(obs);
+                        
+                        obstacleQueue.shift();
+                        framesSinceLastSpawn = 0; 
+                    }
+                }
+            }
+            
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+        
+        function animateBackground() {
+            if (!gameActive) return;
+
+            let moveAmount = (gameSpeed / 100); 
+            bgOffset = (bgOffset + moveAmount) % 100; 
+            scrollingBg.style.backgroundPositionY = `${bgOffset}%`;
+
+            const cycleProgress = Math.min(1, Math.floor(score) / dayScoreMax);
+            let blendedColor;
+
+            if (cycleProgress < 0.5) {
+                const ratio = cycleProgress * 2;
+                blendedColor = getBlendedColor(dayColor, nightColor, ratio);
+            } else {
+                blendedColor = nightColor; 
+            }
+
+            scrollingBg.style.backgroundImage = `linear-gradient(to bottom, ${blendedColor}, #385d82)`;
+        }
+
+
+        // --- Power-up and Spawn Functions ---
+
+        function startCooldown() {
+            powerupTimeElapsed = 0;
+            clearInterval(powerupCooldownInterval);
+            cooldownLabel.innerText = 'Next Power-up...';
+            cooldownBar.style.width = '100%';
+            powerupCooldownInterval = setInterval(() => {
+                if (!gameActive) return; 
+                powerupTimeElapsed += 0.1;
+                const percentage = (powerupTimeElapsed / powerupCooldownTime) * 100;
+                cooldownBar.style.width = `${100 - percentage}%`;
+                if (powerupTimeElapsed >= powerupCooldownTime) {
+                    clearInterval(powerupCooldownInterval);
+                    cooldownBar.style.width = '0%';
+                    cooldownLabel.innerText = 'Power-up Ready';
+                }
+            }, 100);
+        }
+
+        function activateMultiplier(isResuming = false) {
+            const duration = 10; activePowerupType = 'multiplier'; isInvincible = false;
+            if (!isResuming) { scoreMultiplier = 2; player.classList.add('multiplier-active'); startCooldown(); }
+            player.classList.remove('invincible'); 
+            let timeLeft = duration;
+            if (isResuming) { const timerText = powerupTimerDisplay.innerText; const match = timerText.match(/(\d+)s/); if (match) timeLeft = parseInt(match[1]) || duration; }
+            powerupTimerDisplay.className = 'multiplier-timer';
+            powerupTimerDisplay.style.display = 'block';
+            powerupTimerDisplay.innerText = `2X Active: ${timeLeft}s`;
+            if (powerupTimer) clearInterval(powerupTimer);
+            powerupTimer = setInterval(() => {
+                if (!gameActive) return; timeLeft--;
+                powerupTimerDisplay.innerText = `2X Active: ${timeLeft}s`;
+                if (timeLeft <= 0) { deactivatePowerUp(); }
+            }, 1000);
+        }
+
+        function activateInvincibility(isResuming = false) {
+            const duration = 10; activePowerupType = 'invincible'; scoreMultiplier = 1;
+            if (!isResuming) { isInvincible = true; player.classList.add('invincible'); startCooldown(); }
+            player.classList.remove('multiplier-active'); 
+            let timeLeft = duration;
+            if (isResuming) { const timerText = powerupTimerDisplay.innerText; const match = timerText.match(/(\d+)s/); if (match) timeLeft = parseInt(match[1]) || duration; }
+            powerupTimerDisplay.className = 'invincible-timer';
+            powerupTimerDisplay.style.display = 'block';
+            powerupTimerDisplay.innerText = `SHIELD: ${timeLeft}s`;
+            if (powerupTimer) clearInterval(powerupTimer);
+            powerupTimer = setInterval(() => {
+                if (!gameActive) return; timeLeft--;
+                powerupTimerDisplay.innerText = `SHIELD: ${timeLeft}s`;
+                if (timeLeft <= 0) { deactivatePowerUp(); }
+            }, 1000);
+        }
+
+        function activateSpeedReset(isResuming = false) {
+            const duration = 5; activePowerupType = 'speedReset'; scoreMultiplier = 1; isInvincible = false;
+            if (!isResuming) { 
+                gameSpeed = initialGameSpeed; 
+                player.classList.add('multiplier-active'); 
+                player.style.backgroundColor = '#00aa00';
+                startCooldown(); 
+            }
+            player.classList.remove('invincible'); 
+            let timeLeft = duration;
+            if (isResuming) { const timerText = powerupTimerDisplay.innerText; const match = timerText.match(/(\d+)s/); if (match) timeLeft = parseInt(match[1]) || duration; }
+            powerupTimerDisplay.className = 'speed-reset-timer';
+            powerupTimerDisplay.style.display = 'block';
+            powerupTimerDisplay.innerText = `SLOW: ${timeLeft}s`;
+            if (powerupTimer) clearInterval(powerupTimer);
+            powerupTimer = setInterval(() => {
+                if (!gameActive) return; timeLeft--;
+                powerupTimerDisplay.innerText = `SLOW: ${timeLeft}s`;
+                if (timeLeft <= 0) { 
+                    deactivatePowerUp(); 
+                    gameSpeed = initialGameSpeed + Math.floor(score / 100); 
+                }
+            }, 1000);
+        }
+
+        function activatePowerUp(type) {
+            playGameSound('powerup'); // Sound added here
+            if (activePowerupType) { deactivatePowerUp(); }
+            if (type === 'multiplier') { activateMultiplier(false); } 
+            else if (type === 'invincible') { activateInvincibility(false); } 
+            else if (type === 'speed-reset') { activateSpeedReset(false); }
+        }
+
+        function deactivatePowerUp() {
+            clearInterval(powerupTimer); scoreMultiplier = 1; isInvincible = false; activePowerupType = null; player.style.backgroundColor = ''; 
+            player.classList.remove('multiplier-active', 'invincible', 'speed-reset-visual');
+            powerupTimerDisplay.style.display = 'none';
+        }
+
+        let powerupSpawnTimer = setInterval(spawnPowerUp, 100); 
+
+        function spawnPowerUp() {
+            if (!gameActive || powerupTimeElapsed < powerupCooldownTime) return; 
+            if (gameContainer.querySelector('.powerup')) return;
+            const powerup = document.createElement('div');
+            powerup.classList.add('powerup');
+            const typeRoll = Math.random();
+            let type;
+            if (typeRoll < 0.4) { type = 'multiplier'; powerup.classList.add('multiplier'); } 
+            else if (typeRoll < 0.8) { type = 'invincible'; powerup.classList.add('invincibility'); } 
+            else { type = 'speed-reset'; powerup.classList.add('speed-reset'); }
+            powerup.dataset.type = type;
+            const blockedLanes = getOccupiedLanes();
+            const availableLanes = [0, 1, 2].filter(l => !blockedLanes.includes(l));
+            if (availableLanes.length === 0) return;
+            const lane = availableLanes[Math.floor(Math.random() * availableLanes.length)];
+            
+            powerup.style.left = getLaneCenter(lane) + 'px';
+            powerup.style.top = '-100px';
+            gameContainer.appendChild(powerup);
+        }
+        
+        function getOccupiedLanes() {
+            const occupiedLanes = new Set();
+            const obstacles = gameContainer.querySelectorAll('.obstacle');
+            
+            obstacles.forEach(obs => {
+                const top = parseFloat(obs.style.top);
+                if (top < 300 && top > -100) { 
+                    const lane = parseInt(obs.dataset.lane);
+                    if (lane !== -1) {
+                        occupiedLanes.add(lane);
+                    }
+                }
+            });
+            return Array.from(occupiedLanes);
+        }
+        
+        function queueSingleObstacle(lane) {
+            obstacleQueue.push({ lane: lane, type: 'obs' });
+        }
+        
+        function queueWait() {
+             obstacleQueue.push({ type: 'wait' });
+        }
+
+        function spawnObstaclePattern() {
+            if (!gameActive) return; 
+
+            if (obstacleQueue.length > 10) { obstacleQueue.length = 0; }
+
+            const patternRoll = Math.random();
+            
+            if (patternRoll < 0.3) {
+                queueSingleObstacle(Math.floor(Math.random() * 3));
+            } else if (patternRoll < 0.6) {
+                const lanes = [0, 1, 2];
+                const openLane = Math.floor(Math.random() * 3); 
+                lanes.filter(l => l !== openLane).forEach(l => {
+                    queueSingleObstacle(l);
+                });
+            } else if (patternRoll < 0.75) {
+                queueSingleObstacle(0);
+                queueWait(); 
+                queueWait(); 
+                queueSingleObstacle(2);
+                queueWait();
+                queueWait();
+                queueSingleObstacle(1);
+            } else {
+                const startSide = Math.random() < 0.5 ? 0 : 2; 
+                queueSingleObstacle(startSide);
+                queueWait(); 
+                queueSingleObstacle(startSide + (startSide == 0 ? 2 : -2));
+            }
+        }
+        
+        function spawnSingleCoin(lane, startPosOffset = 0) {
+            if (!gameRunning) return;
+            const coin = document.createElement('div');
+            coin.classList.add('coin');
+            
+            coin.style.left = getLaneCenter(lane) + 'px';
+            let pos = -100 - startPosOffset;
+            coin.style.top = pos + 'px';
+
+            gameContainer.appendChild(coin);
+        }
+
+        function spawnCoinTrain() {
+            if (!gameActive) return; 
+            if (obstacleQueue.length > 5 || obstacleQueue.some(item => item.type === 'coin')) return;
+            const potentialLanes = [0, 1, 2];
+            let clearLanes = [];
+            for (let lane of potentialLanes) {
+                if (!gameContainer.querySelector(`.obstacle[data-lane="${lane}"][style*="top: -"]`)) {
+                    clearLanes.push(lane);
+                }
+            }
+            let coinLane;
+            if (clearLanes.length === 0) { return; } else {
+                coinLane = clearLanes[Math.floor(Math.random() * clearLanes.length)];
+            }
+            obstacleQueue.push({ lane: coinLane, type: 'coin' });
+        }
+
+        function collectCoin(coinElement, laneX) {
+            coinElement.remove();
+            playGameSound('coin'); // Sound added here
+            
+            const points = 10 * scoreMultiplier;
+            score += points; 
+            collectedCoins++;
+            updateUI();
+
+            const tally = document.createElement('div');
+            tally.classList.add('score-tally');
+            tally.innerText = `+${points}`;
+            tally.style.left = laneX + 'px'; 
+            tally.style.bottom = 15 + '%'; 
+
+            gameContainer.appendChild(tally);
+
+            setTimeout(() => {
+                tally.style.bottom = 25 + '%'; 
+                tally.style.opacity = 0;
+            }, 10);
+            
+            setTimeout(() => {
+                tally.remove();
+            }, 600);
+        }
+
+        function updateUI() {
+            scoreDisplay.innerText = `Score: ${Math.floor(score)}`;
+            coinDisplay.innerText = collectedCoins;
+        }
+
+        function initializeGame() {
+            const savedHighScore = localStorage.getItem('highScore');
+            if (savedHighScore) {
+                highScore = parseInt(savedHighScore);
+            }
+            highScoreText.innerText = `HIGH SCORE: ${highScore}`;
+            startMenu.style.display = 'flex';
+            player.style.display = 'none';
+
+            gameContainer.addEventListener('touchstart', handleTouchStart);
+            gameContainer.addEventListener('touchend', handleTouchEnd);
+            
+            window.addEventListener('resize', () => {
+               if(player.style.display !== 'none') {
+                   updatePlayerPos();
+               }
+            });
+        }
+
+        initializeGame(); 
+
+        document.addEventListener('keydown', (e) => {
+            if (!gameRunning) return;
+            if (e.key === 'p' || e.key === 'P') { togglePause(); return; }
+            if (!gameActive) return; 
+            if (e.key === 'ArrowLeft' && currentLane > 0) {
+                currentLane--;
+                updatePlayerPos();
+            } else if (e.key === 'ArrowRight' && currentLane < 2) {
+                currentLane++;
+                updatePlayerPos();
+            }
+        });
+    </script>
+</body>
+</html>
